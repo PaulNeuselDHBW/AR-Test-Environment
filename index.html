@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AR Montageanleitung</title>
+<style>
+html,body{margin:0;height:100%;font:16px/1.4 system-ui,sans-serif;color:#23201d}
+body{background:#f3f1ee}
+canvas{display:block;position:fixed;inset:0}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;z-index:2}
+.card{pointer-events:auto;background:rgba(255,255,255,.94);margin:10px;padding:12px 14px;border-radius:14px}
+button{font:inherit;border:1px solid #6f6861;background:#fff;color:#23201d;border-radius:10px;padding:12px;flex:1}
+button.main{background:#8c1d35;border-color:#8c1d35;color:#fff}
+button:disabled{opacity:.4}
+.row{display:flex;gap:8px;margin-top:8px}
+h1{font-size:18px;margin:0}ul{margin:6px 0;padding-left:18px}
+[hidden]{display:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="ui">
+  <div class="card" id="top"><h1 id="title">Was möchtest du bauen?</h1><div id="text"></div><ul id="mat"></ul></div>
+  <div class="card" id="bottom">
+    <div id="pick"></div>
+    <div id="place" hidden>
+      <div class="row"><button id="left">⟲ Drehen</button><button id="right">Drehen ⟳</button></div>
+      <div class="row"><button id="fix" class="main" disabled>Fixieren</button></div>
+    </div>
+    <div id="nav" hidden><div class="row"><button id="prev">Zurück</button><button id="next" class="main">Weiter</button></div></div>
+    <div class="row" id="endrow" hidden><button id="end">Beenden</button></div>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+const $=id=>document.getElementById(id);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');
+document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.01,50);
+scene.add(new THREE.HemisphereLight(0xffffff,0x665544,2.4));
+const root=new THREE.Group(),model=new THREE.Group();model.scale.setScalar(.01);root.add(model);scene.add(root);root.visible=false;
+const reticle=new THREE.Mesh(new THREE.RingGeometry(.07,.09,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xffffff}));
+reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
+
+/* Möbel: Maße in cm */
+const WOOD=0xd3a96c,HI=0xe0325a,METAL=0x8899aa;
+const V=(a)=>new THREE.Vector3(...a);
+function board(size,pos,from){
+  const g=new THREE.BoxGeometry(...size),m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:WOOD,transparent:true}));
+  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),new THREE.LineBasicMaterial({color:0x8c1d35})));
+  m.position.copy(V(pos));m.userData={end:V(pos),from:V(from),color:WOOD};return m;
+}
+function screw(pos,out){
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(1,.4,5,12),new THREE.MeshStandardMaterial({color:METAL,transparent:true}));
+  m.quaternion.setFromUnitVectors(V([0,1,0]),V(out));m.position.copy(V(pos));
+  m.userData={end:V(pos),from:V(out).multiplyScalar(20),color:METAL,screw:true};return m;
+}
+const step=(title,text,mat,parts)=>({title,text,mat,parts});
+const pair=(x,y,dir)=>[screw([x,y,-6],[dir,0,0]),screw([x,y,7],[dir,0,0])];
+
+const items={
+ 'Regal 60 × 90 × 25 cm':()=>[
+  step('Linke Seite aufstellen','Bohrungen nach außen.',['1 × Seite 900 × 250 × 18 mm'],[board([1.8,90,25],[-29.1,45,0],[-35,0,0])]),
+  ...[['Unterboden',5],['Mittelboden',45],['Oberboden',89.1]].map(([n,y])=>step(n+' anschrauben','Von außen durch die Seite vorbohren und verschrauben.',
+    ['1 × '+n+' 564 × 244 × 18 mm','2 × Confirmat 7 × 50'],[board([56.4,1.8,24.4],[0,y,.3],[0,0,45]),...pair(-27.9,y,-1)])),
+  step('Rechte Seite montieren','Alle drei Böden verschrauben.',['1 × Seite 900 × 250 × 18 mm','6 × Confirmat 7 × 50'],
+    [board([1.8,90,25],[29.1,45,0],[35,0,0]),...[5,45,89.1].flatMap(y=>pair(27.9,y,1))]),
+  step('Rückwand befestigen','Diagonalen messen, dann von hinten verschrauben.',['1 × HDF 900 × 600 × 4 mm','14 × Schraube 3 × 16'],[board([60,90,.4],[0,45,-12.7],[0,0,-45])])
+ ],
+ 'Hocker 50 × 45 × 30 cm':()=>[
+  step('Seiten aufstellen','Beide Seiten parallel mit 46,4 cm Abstand stellen.',['2 × Seite 432 × 300 × 18 mm'],
+    [board([1.8,43.2,30],[-24.1,21.6,0],[-25,0,0]),board([1.8,43.2,30],[24.1,21.6,0],[25,0,0])]),
+  step('Steg einsetzen','Mittig zwischen die Seiten, von außen verschrauben.',['1 × Steg 464 × 80 × 18 mm','4 × Confirmat 7 × 50'],
+    [board([46.4,8,1.8],[0,30,0],[0,0,40]),...[-1,1].flatMap(d=>[27.5,32.5].map(y=>screw([d*22.9,y,0],[d,0,0])))]),
+  step('Sitzfläche montieren','Bündig auflegen und von oben verschrauben.',['1 × Sitz 500 × 300 × 18 mm','4 × Confirmat 7 × 50'],
+    [board([50,1.8,30],[0,44.1,0],[0,30,0]),...[-24.1,24.1].flatMap(x=>[-9,9].map(z=>screw([x,42.8,z],[0,1,0])))])
+ ]
+};
+
+let steps=[],cur=-1,t0=0,mode='pick',session=null,hitSource=null,anchor=null,wantAnchor=false,turn=0,preview=false;
+function paint(){
+  steps.forEach((s,n)=>s.parts.forEach(p=>{
+    const ghost=cur<0||n>cur,u=p.userData;p.position.copy(u.end);
+    p.material.color.setHex(n===cur?HI:u.color);
+    p.material.opacity=ghost?.15:1;p.material.depthWrite=!ghost;
+    p.visible=!(u.screw&&ghost);
+  }));
+}
+function ui(title,text,mat=[]){
+  $('title').textContent=title;$('text').textContent=text;
+  $('mat').replaceChildren(...mat.map(m=>Object.assign(document.createElement('li'),{textContent:m})));
+  $('pick').hidden=mode!=='pick';$('place').hidden=mode!=='place';$('nav').hidden=mode!=='build';$('endrow').hidden=mode==='pick';
+}
+function show(i){
+  cur=i;paint();t0=performance.now();const s=steps[i];
+  ui(`${i+1}/${steps.length}: ${s.title}`,s.text,s.mat);
+  $('prev').disabled=i===0;$('next').textContent=i===steps.length-1?'Von vorne':'Weiter';
+}
+async function choose(name){
+  model.clear();steps=items[name]();steps.forEach(s=>s.parts.forEach(p=>model.add(p)));
+  cur=-1;turn=0;anchor=null;paint();
+  if(preview){mode='build';root.visible=true;root.position.set(0,0,0);show(0);return}
+  try{
+    session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','dom-overlay'],optionalFeatures:['anchors'],domOverlay:{root:$('ui')}});
+  }catch(e){ui('AR konnte nicht starten',e.message);return}
+  session.addEventListener('end',reset);
+  await renderer.xr.setSession(session);
+  const viewer=await session.requestReferenceSpace('viewer');
+  hitSource=await session.requestHitTestSource({space:viewer});
+  mode='place';$('fix').disabled=true;
+  ui('Boden suchen','Handy langsam über den Boden bewegen. Der Bauplan folgt dem Ring.');
+}
+function reset(){
+  session=null;hitSource=null;anchor=null;wantAnchor=false;mode='pick';root.visible=false;reticle.visible=false;
+  ui(preview?'Vorschau (ohne Kamera)':'Was möchtest du bauen?',preview?'Dieses Gerät oder diese Seite unterstützt kein WebXR-AR.':'');
+}
+$('left').onclick=()=>turn+=Math.PI/12;
+$('right').onclick=()=>turn-=Math.PI/12;
+$('fix').onclick=()=>{wantAnchor=true;mode='build';reticle.visible=false;show(0)};
+$('prev').onclick=()=>show(Math.max(0,cur-1));
+$('next').onclick=()=>show(cur===steps.length-1?0:cur+1);
+$('end').onclick=()=>session?session.end():reset();
+for(const name of Object.keys(items)){
+  const row=document.createElement('div');row.className='row';
+  const b=document.createElement('button');b.textContent=name;b.onclick=()=>choose(name);row.append(b);$('pick').append(row);
+}
+preview=!(navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false));
+reset();
+
+let yaw=-.6;
+renderer.setAnimationLoop((now,frame)=>{
+  if(frame&&hitSource){
+    const space=renderer.xr.getReferenceSpace(),hit=frame.getHitTestResults(hitSource)[0];
+    if(mode==='place'){
+      const pose=hit&&hit.getPose(space);
+      reticle.visible=!!pose;$('fix').disabled=!pose;
+      if(pose){
+        reticle.matrix.fromArray(pose.transform.matrix);
+        root.position.setFromMatrixPosition(reticle.matrix);root.visible=true;
+        const c=renderer.xr.getCamera().position;
+        root.rotation.y=Math.atan2(c.x-root.position.x,c.z-root.position.z)+turn;
+      }
+    }
+    if(wantAnchor&&hit&&hit.createAnchor){wantAnchor=false;hit.createAnchor().then(a=>anchor=a).catch(()=>{})}
+    if(anchor&&frame.trackedAnchors?.has(anchor)){
+      const p=frame.getPose(anchor.anchorSpace,space);if(p)root.position.copy(p.transform.position);
+    }
+  }
+  if(cur>=0){
+    const k=Math.min(1,((now-t0)%3000)/1600),rest=Math.pow(1-k,3);
+    steps[cur].parts.forEach(p=>p.position.copy(p.userData.end).addScaledVector(p.userData.from,rest));
+  }
+  if(!session){
+    yaw+=.003;cam.position.set(2.4*Math.sin(yaw),1.4,2.4*Math.cos(yaw));cam.lookAt(0,.3,0);
+  }
+  renderer.render(scene,cam);
+});
+addEventListener('resize',()=>{if(session)return;renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+</script>
+</body>
+</html>
